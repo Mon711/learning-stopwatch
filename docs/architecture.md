@@ -1,5 +1,32 @@
 # Architecture and data rules
 
+## Personal and Work
+
+`app/workspace-shell.tsx` keeps both stopwatch views mounted for an owner or a
+viewer explicitly granted Work access. The URL identifies the workspace and page and accepts the older
+Personal bookmarks. Browser preferences remember the last selection and page
+per workspace. Each timer queue and recovery draft uses its own storage key.
+The cross-workspace controls call the original queue, so pending commands,
+timestamps and notes stay attached to the original session.
+
+`lib/log-access.ts` resolves the authenticated account before choosing an
+internal storage key. Personal uses its existing owner key and Work uses a
+reserved `work:` prefix on that key. Verified user IDs and configured sharing
+targets cannot use the reserved prefix. The browser API and MCP default to
+Personal. A separate verified viewer email can read Work with the same read-only
+gate. Goals continue to use Personal. The browser's page tools remain Personal.
+
+Both keys use the same existing D1 tables. There is no database migration,
+record rewrite, or change to saved identifiers. Work starts with zero default
+activities and uses the existing grouping table for optional projects, including
+its reserved No project row. The timer's conditional insert checks both keys
+in the same database statement, so two simultaneous starts cannot both commit.
+Only completed sessions contribute to reports, assigned to their existing
+India start date. Personal CSV keeps its six columns. Work CSV includes the
+project and session ID and exports all saved Work sessions regardless of filters.
+Before a future production code rollback, settle any open Work timer. Older
+versions can still read their Personal records but cannot control a Work timer.
+
 ## Responsibilities
 
 | Responsibility | Owning source |
@@ -136,12 +163,19 @@ UI hiding supplements these server checks. Origin/input checks cover area writes
 
 Mentor settings remain Sites secrets only: LEARNING_SHARED_OWNER_ID (the existing
 learner Site-scoped ID), LEARNING_SHARED_VIEWER_EMAIL (one email or a comma-separated list of exact reader
-addresses) and LEARNING_SHARED_OWNER_NAME.
+addresses) and LEARNING_SHARED_OWNER_NAME. Set LEARNING_SHARED_WORK_VIEWER_EMAIL
+to the one approved viewer's exact signed-in email to add Work reads. The same
+viewer must be in the existing reader list and have Site access. Other shared
+viewers retain Personal access only. This setting does not grant any write access.
 No records are copied. Authorized revocation removes the Site invitation and
 sharing configuration; already exported records cannot be retracted. Plugin
 installation in another account is separate from Site access.
 
-MCP discovery exposes no private records. Five reader tools remain read-only.
+MCP discovery exposes no private records. Authenticated shared viewers discover
+only the six read tools. Any direct write call still returns 403.
+`get_stopwatch` reads the live saved timer state and today's activity totals.
+Stopwatch, sessions, activities, areas and totals accept `workspace: "work"`
+for an approved account. Work areas are returned as projects. Goals are Personal.
 Session filters apply before the 500-row page limit and retain the existing today
 default. Inclusive start_date/end_date and all_dates=true are alternative date
 modes. next_offset permits complete history retrieval; totals_scope=page prevents

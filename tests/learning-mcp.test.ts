@@ -36,7 +36,7 @@ type RpcReply = {
     };
   };
 };
-function fixture(owner: string | null = 'owner-a', readOnly = false) {
+function fixture(owner: string | null = 'owner-a', readOnly = false, sharedWork = false) {
   const sqlite = new DatabaseSync(':memory:');
   for(const f of readdirSync('drizzle').filter(f=>f.endsWith('.sql')).sort())sqlite.exec(readFileSync('drizzle/'+f,'utf8'));
   const insert = sqlite.prepare('INSERT INTO sessions (id,owner,activity,state,started_at,stopped_at,day,elapsed_ms,resumed_at,version,what) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)');
@@ -51,7 +51,7 @@ function fixture(owner: string | null = 'owner-a', readOnly = false) {
     const response = await handleLearningMcp(new Request('https://stopwatch.test/mcp', {
       method: 'POST', headers: { 'Content-Type': 'application/json', ...(origin ? { Origin: origin } : {}) },
       body: JSON.stringify({ jsonrpc: '2.0', ...(id === undefined ? {} : { id }), method, params }),
-    }), { access: async () => owner ? { ownerId: owner, readOnly, ownerName: readOnly ? 'Shared learner' : null } : null, database: () => db, now: () => now });
+    }), { access: async () => owner ? { ownerId: owner, readOnly, ownerName: readOnly ? 'Shared learner' : null, ...(sharedWork?{sharedWork:true as const}:{}) } : null, database: () => db, now: () => now });
     return { status: response.status, body: await response.json() as RpcReply };
   };
   return { send,db,sqlite, queries: () => queries,historyQueries:()=>queried.filter(sql=>/FROM sessions/i.test(sql)).length, close: () => sqlite.close() };
@@ -82,17 +82,55 @@ test('course names and links are validated before saving',()=>{
  assert.equal(courseInput({name:'Course'}).link,'');
 });
 
-test('discovery exposes five read tools and three explicit goal writes without private records', async () => {
+test('discovery exposes six read tools and three explicit goal writes without private records', async () => {
   const f = fixture(null);
   try {
     const init = await f.send('initialize', { protocolVersion: '2025-03-26' });
     assert.equal(init.body.result.protocolVersion, '2025-03-26');
     const list = await f.send('tools/list');
-    assert.deepEqual(list.body.result.tools.map((t: { name: string }) => t.name), ['get_learning_sessions','get_learning_activities','get_learning_areas','get_learning_goals','get_learning_totals','create_learning_goal','update_learning_goal','delete_learning_goal']);
-    assert.ok(list.body.result.tools.slice(0, 5).every(t => t.annotations.readOnlyHint));
-    assert.ok(list.body.result.tools.slice(5).every(t => !t.annotations.readOnlyHint));
+    assert.deepEqual(list.body.result.tools.map((t: { name: string }) => t.name), ['get_learning_sessions','get_learning_activities','get_learning_areas','get_learning_goals','get_learning_totals','get_stopwatch','create_learning_goal','update_learning_goal','delete_learning_goal']);
+    assert.ok(list.body.result.tools.slice(0, 6).every(t => t.annotations.readOnlyHint));
+    assert.ok(list.body.result.tools.slice(6).every(t => !t.annotations.readOnlyHint));
     assert.equal(f.queries(), 0);
   } finally { f.close(); }
+});
+
+test('a specifically granted viewer can read both workspaces, including an overnight stopwatch, without writes', async () => {
+  const f = fixture('owner-a', true, true);
+  const personalOnly = fixture('owner-a', true);
+  try {
+    const work = 'work:owner-a';
+    await addCourse(f.db, work, 'work-activity', {name:'Work review'}, now);
+    f.sqlite.prepare("INSERT INTO sessions(id,owner,activity,activity_id,state,started_at,day,elapsed_ms,version,what) VALUES (?,?,?,?,?,?,?,?,0,?)")
+      .run('work-paused',work,'Work review','work-activity','paused',now-86400000,'2026-10-03',240000,'Work note');
+    const call = (name:string, args:Record<string,unknown>={}) => f.send('tools/call',{name,arguments:args});
+    const list = await f.send('tools/list');
+    assert.equal(list.body.result.tools.length,6);
+    assert.ok(list.body.result.tools.every(t=>t.annotations.readOnlyHint));
+    const personal = await call('get_stopwatch');
+    assert.match(JSON.stringify(personal.body), /running-a/);
+    assert.doesNotMatch(JSON.stringify(personal.body), /Work review|work-paused/);
+    const stopwatch = await call('get_stopwatch',{workspace:'work'});
+    assert.equal(stopwatch.status,200);
+    assert.match(JSON.stringify(stopwatch.body.result.structuredContent), /work-paused/);
+    assert.match(JSON.stringify(stopwatch.body.result.structuredContent), /"state":"paused"/);
+    for (const [tool, expected] of [
+      ['get_learning_activities','Work review'],['get_learning_areas','projects'],
+      ['get_learning_totals','by_project'],['get_learning_sessions','Work note'],
+    ]) {
+      const result = await call(tool,{workspace:'work',...(tool==='get_learning_sessions'?{all_dates:true,include_in_progress:true}:{})});
+      assert.equal(result.body.result.isError,false,tool);
+      assert.ok(JSON.stringify(result.body.result.structuredContent).includes(expected),tool);
+      assert.doesNotMatch(JSON.stringify(result.body.result.structuredContent), /PRIVATE OTHER USER|Finished exercise 6/,tool);
+    }
+    const rejected = await personalOnly.send('tools/call',{name:'get_stopwatch',arguments:{workspace:'work'}});
+    assert.equal(rejected.status,403);
+    assert.equal(personalOnly.queries(),0);
+    const write = await call('create_learning_goal');
+    assert.equal(write.status,403);
+    const forged = await call('get_stopwatch',{workspace:'work',owner_id:'owner-b'});
+    assert.equal(forged.body.error.code,-32602);
+  } finally { f.close(); personalOnly.close(); }
 });
 
 test('anonymous tool calls never read the database', async () => {

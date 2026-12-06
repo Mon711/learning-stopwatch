@@ -1,5 +1,10 @@
 # Learning Stopwatch
 
+The header switches between Personal learning and private Work time tracking.
+Work has its own activities, optional projects, totals, history and export.
+One timer can be open at a time. The other workspace can pause, resume or
+save that timer and the session stays in the workspace where it started.
+
 A personal stopwatch with saved learning sessions, notes, history and totals.
 Select an activity → Start → Pause/Resume as needed → Stop & save. Learning_Tracker
 remains a separate main record; CSV export does not synchronize it automatically.

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, readdirSync } from 'node:fs';
-import { resolveLogAccess, withLogWriteAccess } from '../lib/log-access';
+import { resolveLogAccess, resolveWorkspaceAccess, withLogWriteAccess } from '../lib/log-access';
 import { handleSessionRead, handleSessionWrite } from '../lib/session-api';
+import { handleAreaWrite } from '../lib/areas-api';
 import { handleCourseWrite } from '../lib/courses-api';
 import { handleTotalsRead } from '../lib/totals-api';
 import { handleLearningMcp } from '../lib/learning-mcp';
@@ -11,6 +12,23 @@ import { handleLearningMcp } from '../lib/learning-mcp';
 const grant = { ownerId: 'learner-a', viewerEmail: 'mentor@example.test', ownerName: 'Test learner' };
 const learner = { userId: 'learner-a', email: 'learner@example.test' };
 const mentor = { userId: 'mentor-b', email: 'mentor@example.test' };
+
+test('only a writable verified identity can address its own Work records', () => {
+  const personal = undefined;
+  const work = 'work';
+  const access = resolveLogAccess(learner, grant);
+  assert.equal(resolveWorkspaceAccess(access, personal), access);
+  assert.deepEqual(resolveWorkspaceAccess(access, work), {...access,ownerId:'work:learner-a'});
+  assert.equal((resolveWorkspaceAccess(resolveLogAccess(mentor, grant), work) as Response).status, 403);
+  assert.equal((resolveWorkspaceAccess(null, work) as Response).status, 401);
+  assert.equal((resolveWorkspaceAccess(access, 'unknown') as Response).status, 400);
+  const shared = resolveLogAccess(mentor, {...grant,workViewerEmail:' MENTOR@EXAMPLE.TEST '});
+  const sharedWork = resolveWorkspaceAccess(shared, work);
+  assert.deepEqual(sharedWork, {ownerId:'work:learner-a',readOnly:true,ownerName:'Test learner',sharedWork:true});
+  assert.equal(resolveLogAccess(mentor, {workViewerEmail:mentor.email})?.ownerId, 'mentor-b');
+  assert.equal(resolveLogAccess({...learner,userId:'work:learner-a'}, grant), null);
+  assert.equal(resolveLogAccess(mentor, {...grant,ownerId:'work:learner-a'}), null);
+});
 
 test('only the verified invited email resolves to the learner; other identities keep their own logs', () => {
   assert.deepEqual(resolveLogAccess(mentor, grant), { ownerId: 'learner-a', readOnly: true, ownerName: 'Test learner' });
@@ -77,14 +95,22 @@ test('every session and activity mutation is rejected for the mentor before any 
   const f = fixture();
   try {
     const before = f.sqlite.prepare('SELECT * FROM sessions').all();
-    const access = resolveLogAccess(mentor, grant);
+    const access = resolveLogAccess(mentor, {...grant,workViewerEmail:mentor.email});
+    const work = resolveWorkspaceAccess(access, 'work');
+    assert.ok(work && !(work instanceof Response));
+    for (const workspace of [access,work]) {
     for (const action of ['start', 'pause', 'resume', 'stop', 'manual', 'edit', 'edit_activity', 'delete']) {
-      const r = await withLogWriteAccess(access, owner => handleSessionWrite(new Request('https://test.local/api/sessions', { method: 'POST', body: JSON.stringify({ action, id: 'learner-session' }) }), owner, () => f.db));
+      const r = await withLogWriteAccess(workspace, owner => handleSessionWrite(new Request('https://test.local/api/sessions', { method: 'POST', body: JSON.stringify({ action, id: 'learner-session' }) }), owner, () => f.db));
       assert.equal(r.status, 403, action);
     }
     for (const method of ['POST', 'PATCH']) {
-      const r = await withLogWriteAccess(access, owner => handleCourseWrite(new Request('https://test.local/api/courses', { method, body: '{}' }), owner, () => f.db));
+      const r = await withLogWriteAccess(workspace, owner => handleCourseWrite(new Request('https://test.local/api/courses', { method, body: '{}' }), owner, () => f.db));
       assert.equal(r.status, 403, method);
+    }
+    for (const action of ['create','rename','delete']) {
+      const r = await withLogWriteAccess(workspace, owner => handleAreaWrite(new Request('https://test.local/api/areas', {method:'POST',body:JSON.stringify({action})}), owner, () => f.db));
+      assert.equal(r.status, 403, action);
+    }
     }
     assert.equal((await withLogWriteAccess(null, async () => { throw new Error('Must not run'); })).status, 401);
     assert.equal(f.queries(), 0);

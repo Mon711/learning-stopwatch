@@ -122,3 +122,21 @@ compatibility. Keep full history/CSV semantics, avoid dependencies/schema change
 and make loading failures recoverable. Conflicts retain a review copy rather than
 overwriting newer records. Publication requires separate authorization plus fresh
 build/browser checks and validation of retained prior client assets on Sites.
+## 010 — Personal and Work workspaces
+
+Approved design: an always-visible Personal/Work switch with separate palettes,
+and a Work stopwatch with a daily summary, work log and manual Log time action.
+Work has optional projects and starts with an empty activity list. Personal keeps
+learning areas, activity types and goals.
+
+Keep one Site, database and session engine. Store Work rows under a server-derived
+reserved owner key so existing Personal rows and integrations retain their
+identities and selection rules. Put the one-open-timer test inside the insert for
+both keys. Pause, resume and save from the other workspace always use the
+originating session queue. Reports, exports and Personal goals remain scoped.
+
+The follow-up approves Karan to read both workspaces. Add a separate exact
+email grant within the existing shared viewers so other readers keep Personal
+access only. Use the same server permission check for the browser and MCP.
+Shared viewers can view timer state and classifications. Every write remains
+restricted to the owner.

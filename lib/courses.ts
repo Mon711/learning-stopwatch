@@ -1,4 +1,5 @@
 import { activities, activityTypes, type Activity, type ActivityType } from './stopwatch';
+import { isWorkOwner } from './workspaces';
 import { ensureAreas,initialAreaId,listAreas,unassignedArea } from './learning-areas';
 
 export class ActivityInputError extends Error {}
@@ -20,6 +21,7 @@ export function courseInput(input: Record<string, unknown>) {
 export async function listActivities(db:D1Database,owner:string,knownAreas?:Awaited<ReturnType<typeof listAreas>>):Promise<Activity[]> {
  const rows=await db.prepare('SELECT c.id,c.name,c.link,c.type,c.status,c.area_id AS areaId,c.revision,a.name AS areaName FROM courses c LEFT JOIN learning_areas a ON a.owner=c.owner AND a.id=c.area_id WHERE c.owner = ? ORDER BY c.created_at ASC,c.id ASC').bind(owner).all<Activity&{id:string}>();
  const saved=rows.results.map(c=>({...c,recordId:c.id,id:activities.find(a=>c.id===a.id+':'+owner)?.id??c.id,short:c.name,description:c.type,areaId:c.areaId??unassignedArea.id,areaName:c.areaName??'Unassigned'}));
+ if(isWorkOwner(owner))return saved;
  const areas=knownAreas??await listAreas(db,owner);
  return [...activities.flatMap<Activity>(a=>{const found=saved.find(c=>c.id===a.id);if(found)return [found];if(saved.some(c=>c.name.toLowerCase()===a.name.toLowerCase()))return [];const areaId=initialAreaId(a.name,a.id);return [{...a,recordId:a.id+':'+owner,areaId,areaName:areas.find(x=>x.id===areaId)?.name??'Unassigned',revision:0}];}),...saved.filter(c=>!activities.some(a=>a.id===c.id))];
 }
@@ -27,7 +29,7 @@ export async function listActivities(db:D1Database,owner:string,knownAreas?:Awai
 export const storedActivityId=(activity:Activity,owner:string)=>activity.recordId??(activities.some(a=>a.id===activity.id)?activity.id+':'+owner:activity.id!);
 async function areaForInput(db:D1Database,owner:string,input:Record<string,unknown>,fallback=unassignedArea.id){
  const id=input.areaId===undefined?fallback:input.areaId;
- if(typeof id!=='string'||!(await listAreas(db,owner)).some(a=>a.id===id))return invalid('Choose a Learning Area from your list.');
+ if(typeof id!=='string'||!(await listAreas(db,owner)).some(a=>a.id===id))return invalid(isWorkOwner(owner)?'Choose a project from your list.':'Choose a Learning Area from your list.');
  return id;
 }
 

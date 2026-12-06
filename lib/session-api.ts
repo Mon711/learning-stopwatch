@@ -1,3 +1,4 @@
+import { isWorkOwner, otherWorkspaceOwner } from './workspaces';
 import { logFailure } from './diagnostics';
 import { indiaDay,manualRange,type Session } from './stopwatch';
 import { listAreas,ensureAreas } from './learning-areas';
@@ -23,6 +24,7 @@ export async function handleSessionWrite(request:Request,owner:string|null,datab
  if (!b || typeof b.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(b.id)) return response({error:'Invalid session.'},400);
  try {
  const db=database();
+ const chooseActivity=isWorkOwner(owner)?'Choose a work activity from your list.':'Choose a learning activity from your list.';
  let acknowledged:Session|null|undefined;
  const savedResponse=async()=>b.response_mode==='ack'?response({saved:true,id:b.id,operation_id:b.operation_id,session:acknowledged!==undefined?acknowledged:await db.prepare('SELECT * FROM sessions WHERE owner=? AND id=?').bind(owner,b.id).first<Session>(),now:Date.now()}):response(await read(db,owner));
  await ensureAreas(db,owner);
@@ -34,16 +36,16 @@ export async function handleSessionWrite(request:Request,owner:string|null,datab
  if(timerAction&&b.at_ms!==undefined&&(typeof b.at_ms!=='number'||!Number.isSafeInteger(b.at_ms)||b.at_ms<now-86400000||b.at_ms>now+30000))return response({error:'Your timer clock needs refreshing. Reload your records.'},400);
  const activities=['start','manual','edit_activity'].includes(String(b.action))?await listActivities(db,owner):[];
  if(b.action==='start') {
-  if(typeof b.activity!=='string' || !activities.some(a=>a.name===b.activity&&(!a.status||a.status==='active'))) return response({error:'Choose a learning activity from your list.'},400);
+  if(typeof b.activity!=='string' || !activities.some(a=>a.name===b.activity&&(!a.status||a.status==='active'))) return response({error:chooseActivity},400);
   const existing=await db.prepare('SELECT id FROM sessions WHERE id = ? AND owner = ?').bind(b.id,owner).first();
   if(!existing) {
-   const active=await db.prepare("SELECT id FROM sessions WHERE owner = ? AND state != 'stopped'").bind(owner).first();
-   if(active) return response({...await read(db,owner),error:'Another session is open. Your timer has been refreshed.'},409);
-   const saved=await db.prepare("INSERT INTO sessions (id,owner,activity,activity_id,state,started_at,day,elapsed_ms,resumed_at,version,what,last_operation_id) SELECT ?,?,?,?,'running',?,?,0,?,0,'',? WHERE EXISTS (SELECT 1 FROM courses WHERE owner=? AND id=? AND status='active') RETURNING *").bind(b.id,owner,b.activity,storedActivityId(activities.find(a=>a.name===b.activity)!,owner),at,indiaDay(at),at,operationId,owner,storedActivityId(activities.find(a=>a.name===b.activity)!,owner)).all<Session>();
-   acknowledged=saved.results[0];if(!saved.results.length)return response({error:'This activity is no longer active. Reload your records.'},409);
+   const otherOwner=otherWorkspaceOwner(owner);
+   // The check and insert share one SQL statement so parallel starts cannot both succeed.
+   const saved=await db.prepare("INSERT INTO sessions (id,owner,activity,activity_id,state,started_at,day,elapsed_ms,resumed_at,version,what,last_operation_id) SELECT ?,?,?,?,'running',?,?,0,?,0,'',? WHERE EXISTS (SELECT 1 FROM courses WHERE owner=? AND id=? AND status='active') AND NOT EXISTS (SELECT 1 FROM sessions WHERE owner IN (?,?) AND state!='stopped') RETURNING *").bind(b.id,owner,b.activity,storedActivityId(activities.find(a=>a.name===b.activity)!,owner),at,indiaDay(at),at,operationId,owner,storedActivityId(activities.find(a=>a.name===b.activity)!,owner),owner,otherOwner).all<Session>();
+   acknowledged=saved.results[0];if(!saved.results.length)return response({...await read(db,owner),error:'An open session or activity change prevented starting this timer.'},409);
   }
  } else if(b.action==='manual') {
-  if(typeof b.activity!=='string'||!activities.some(a=>a.name===b.activity&&(!a.status||a.status==='active')))return response({error:'Choose a learning activity from your list.'},400);
+  if(typeof b.activity!=='string'||!activities.some(a=>a.name===b.activity&&(!a.status||a.status==='active')))return response({error:chooseActivity},400);
   if(typeof b.what!=='string'||b.what.length>2000)return response({error:'Keep the session note under 2,000 characters.'},400);
   let range;
   try {range=manualRange(b.start,b.end,now);}catch(e){return response({error:e instanceof Error?e.message:'Enter a valid time range.'},400);}
@@ -63,7 +65,7 @@ export async function handleSessionWrite(request:Request,owner:string|null,datab
   } else if(b.action==='edit'||b.action==='edit_activity') {
    if(typeof b.minutes!=='number' || !Number.isFinite(b.minutes) || b.minutes<0 || b.minutes>100000 || typeof b.what!=='string' || b.what.length>2000) return response({error:'Enter a valid duration and note.'},400);
    const original=b.action==='edit_activity'?await db.prepare('SELECT activity FROM sessions WHERE id=? AND owner=?').bind(b.id,owner).first<{activity:string}>():null;
-   if(b.action==='edit_activity'&&(typeof b.activity!=='string'||(!activities.some(a=>a.name===b.activity&&(!a.status||a.status==='active'))&&original?.activity!==b.activity)))return response({error:'Choose a learning activity from your list.'},400);
+   if(b.action==='edit_activity'&&(typeof b.activity!=='string'||(!activities.some(a=>a.name===b.activity&&(!a.status||a.status==='active'))&&original?.activity!==b.activity)))return response({error:chooseActivity},400);
    result=await db.prepare("UPDATE sessions SET elapsed_ms = ?, what = ?, activity = COALESCE(?, activity), activity_id = COALESCE(?,activity_id), version = version + 1 WHERE id = ? AND owner = ? AND version = ? AND state = 'stopped' RETURNING *").bind(Math.round(b.minutes*60000),b.what.trim(),b.action==='edit_activity'?b.activity:null,b.action==='edit_activity'?storedActivityId(activities.find(a=>a.name===b.activity)!,owner):null,b.id,owner,b.version).all<Session>();
   } else if(b.action==='delete') {
    result=await db.prepare('DELETE FROM sessions WHERE id = ? AND owner = ? AND version = ? RETURNING *').bind(b.id,owner,b.version).all<Session>();

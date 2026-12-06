@@ -9,7 +9,10 @@ import {join} from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { InstantTimer,TimerSaveError,type TimerCommand,type TimerSnapshot } from '../lib/instant-timer';
 import { handleSessionRead,handleSessionWrite } from '../lib/session-api';
-import { addCourse } from '../lib/courses';
+import { addCourse, listActivities } from '../lib/courses';
+import { listAreas, noProject, writeArea } from '../lib/learning-areas';
+import { writeGoal, readGoals } from '../lib/goals-store';
+import { workOwner } from '../lib/workspaces';
 import { handleTotalsRead } from '../lib/totals-api';
 import { csv,dailyTotals,elapsed,type Session } from '../lib/stopwatch';
 
@@ -26,6 +29,45 @@ function fixture(){
  const send=async(command:TimerCommand)=>{const result=await write(command);if(result.status!==200)throw new TimerSaveError(result.data.error!,result.data.sessions?result.data:undefined,result.status>=500);return result.data;};
  return {sqlite,db,write,send,close:()=>sqlite.close()};
 }
+
+test('workspace records, projects, CSV, and Personal goals stay isolated while only one timer can open', async()=>{
+ const f=fixture();
+ try{
+  const owner='owner-a',work=workOwner(owner),activity='Same activity name';
+  assert.deepEqual(await listActivities(f.db,work),[]);
+  assert.deepEqual(await listAreas(f.db,work),[noProject]);
+  const project=randomUUID();
+  await writeArea(f.db,work,{action:'create',id:project,name:'Sample project'});
+  await addCourse(f.db,owner,randomUUID(),{name:activity},base);
+  await addCourse(f.db,work,randomUUID(),{name:activity,areaId:project},base);
+  const p={action:'start',activity,id:randomUUID()},w={...p,id:randomUUID()};
+  const starts=await Promise.all([f.write(p,base,owner),f.write(w,base,work)]);
+  assert.deepEqual(starts.map(r=>r.status).sort(),[200,409]);
+  const first=starts[0].status===200?p:w, firstOwner=first===p?owner:work;
+  const other=first===p?w:p, otherOwner=first===p?work:owner;
+  assert.equal((await f.write({action:'pause',id:first.id,version:0},base+1000,firstOwner)).status,200);
+  assert.equal((await f.write(other,base+2000,otherOwner)).status,409);
+  assert.equal((await f.write({action:'stop',id:first.id,version:1,what:'Wrong workspace'},base+3000,otherOwner)).status,409);
+  assert.equal((await f.write({action:'stop',id:first.id,version:1,what:firstOwner===owner?'Personal note':'Work note'},base+3000,firstOwner)).status,200);
+  assert.equal((await f.write(other,base+4000,otherOwner)).status,200);
+  assert.equal((await f.write({action:'stop',id:other.id,version:0,what:otherOwner===owner?'Personal note':'Work note'},base+6000,otherOwner)).status,200);
+  const personal=await (await handleSessionRead(owner,()=>f.db)).json() as {sessions:Session[]};
+  const professional=await (await handleSessionRead(work,()=>f.db)).json() as {sessions:Session[]};
+  assert.deepEqual(personal.sessions.map(s=>[s.id,s.what]),[[p.id,'Personal note']]);
+  assert.deepEqual(professional.sessions.map(s=>[s.id,s.what]),[[w.id,'Work note']]);
+  const totals=await (await handleTotalsRead(work,()=>f.db)).json() as {elapsedMs:number};
+  assert.equal(totals.elapsedMs,professional.sessions[0].elapsed_ms);
+  assert.match(csv(professional.sessions,await listActivities(f.db,work),true),/"Project".*"Session Notes"/);
+  assert.match(csv(professional.sessions,await listActivities(f.db,work),true),/"Sample project","Work note"/);
+  const day=personal.sessions[0].day;
+  await writeGoal(f.db,owner,{action:'create',id:randomUUID(),name:'Personal target',startDay:day,endDay:day,targetMs:60000,scope:{kind:'all'}},base);
+  const goals=await readGoals(f.db,owner,base);
+  assert.equal(goals.goals[0].completedMs,personal.sessions[0].elapsed_ms);
+  await writeArea(f.db,work,{action:'delete',id:project,revision:0,destinationId:noProject.id});
+  assert.equal((await listActivities(f.db,work))[0].areaName,'No project');
+  assert.deepEqual((await (await handleSessionRead(work,()=>f.db)).json() as typeof professional).sessions,professional.sessions);
+ }finally{f.close();}
+});
 
 test('all timer clicks update immediately while five-second saves remain pending, with accurate click-time duration',async()=>{
  const f=fixture();

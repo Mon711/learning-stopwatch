@@ -1,3 +1,28 @@
+# Personal and Work — local review
+
+Phase 1 implements the approved header switch and Work summary on the local
+development branch. Work has optional projects, a daily log, manual entry,
+history, totals and a Work CSV. The browser keeps the timer in its original
+workspace, including when paused or saved from the other workspace.
+
+Personal remains the default for existing APIs and MCP. The database uses the
+existing tables and identifiers. No schema migration, production data access
+or publication was needed for local verification.
+
+Local verification passed with Node 22.20.0: TypeScript, 63 tests, production
+build, and Brave journeys with synthetic records in both workspaces. The
+browser checks covered cross-workspace timer control, private Work history
+and totals, CSV contents, unchanged Personal goal progress, reload, keyboard
+navigation, and phone widths in both themes. Repository-wide lint still
+reports pre-existing React hook diagnostics. No new lint diagnostics were added.
+
+The follow-up adds an explicit read-only grant for Karan to see both
+workspaces in the browser and through MCP. It includes a dedicated stopwatch
+read and rejects direct viewer writes. The production grant and tool catalog
+await approval of a hosted release.
+
+---
+
 # Owner goal writes through MCP — 23 November 2026
 
 Adds create_learning_goal, update_learning_goal and delete_learning_goal for the
