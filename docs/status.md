@@ -1,4 +1,12 @@
-# Personal and Work — local review
+# Split view and timer dial · 12 December 2026
+
+Personal and Work share neutral light and dark themes. Desktop uses a single
+activity list with saved time beside the dial. At 760px and below, the activity
+menu uses the same selection and disabled states. Today expands for details.
+No schema, timing, permission, API or export changes. Version 22 is the
+pre-redesign baseline.
+
+## Earlier Personal and Work review
 
 Phase 1 implements the approved header switch and Work summary on the local
 development branch. Work has optional projects, a daily log, manual entry,

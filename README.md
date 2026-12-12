@@ -5,7 +5,10 @@ Work has its own activities, optional projects, totals, history and export.
 One timer can be open at a time. The other workspace can pause, resume or
 save that timer and the session stays in the workspace where it started.
 
-A personal stopwatch with saved learning sessions, notes, history and totals.
+On desktop, choose an activity beside the timer dial. On phones, use the
+activity menu above it. Expand Today for saved time by activity in Personal
+or the session log in Work. The marks around the dial are decorative. The
+digits show elapsed hours, minutes and seconds without a countdown.
 Select an activity → Start → Pause/Resume as needed → Stop & save. Learning_Tracker
 remains a separate main record; CSV export does not synchronize it automatically.
 
