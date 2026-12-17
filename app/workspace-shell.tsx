@@ -1,20 +1,21 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Timer } from 'lucide-react';
 import { type Workspace, workspaceLink, workOwner } from '@/lib/workspaces';
 import Stopwatch from './stopwatch';
 import ThemeToggle from './theme-toggle';
 
-type Screen = 'stopwatch' | 'history' | 'totals' | 'goals' | 'activities';
+type Screen = 'scheduler' | 'stopwatch' | 'history' | 'totals' | 'goals' | 'activities';
 const initialPages = {personal:'stopwatch',work:'stopwatch'} as Record<Workspace, Screen>;
 const validScreen = (value: string | undefined, workspace: Workspace): Screen =>
- value === 'history' || value === 'totals' || (value === 'goals' && workspace === 'personal') ||
+ value === 'scheduler' || value === 'history' || value === 'totals' || (value === 'goals' && workspace === 'personal') ||
  (value === 'activities' && workspace === 'work') ? value : 'stopwatch';
 
-export default function WorkspaceShell({owner,readOnly,ownerName,allowWork}:{
- owner:string|null;readOnly:boolean;ownerName:string|null;allowWork:boolean;
+export default function WorkspaceShell({scheduler,owner,readOnly,ownerName,allowWork}:{
+ scheduler:boolean;owner:string|null;readOnly:boolean;ownerName:string|null;allowWork:boolean;
 }) {
+ const starters=useRef<Partial<Record<Workspace,(id:string)=>void>>>({});
  const [workspace,setWorkspace] = useState<Workspace>('personal');
  const [pages,setPages] = useState(initialPages);
  const [personalTimer,setPersonalTimer] = useState(false);
@@ -37,7 +38,8 @@ export default function WorkspaceShell({owner,readOnly,ownerName,allowWork}:{
    const [first,second]=hash.split('/');
    const explicit=first==='personal'||first==='work';
    const target:Workspace=allowWork?(explicit?first:hash?'personal':last):'personal';
-   const page=hash?validScreen(explicit?second:first,target):remembered[target];
+   const requested=hash?validScreen(explicit?second:first,target):remembered[target];
+   const page=requested==='scheduler'&&!scheduler?'stopwatch':requested;
    remembered={...remembered,[target]:page};
    last=target;
    setWorkspace(target);setPages(remembered);setReady(true);
@@ -47,7 +49,7 @@ export default function WorkspaceShell({owner,readOnly,ownerName,allowWork}:{
   navigate();
   window.addEventListener('hashchange',navigate);
   return()=>{window.removeEventListener('hashchange',navigate);delete document.documentElement.dataset.workspace;};
- },[owner,allowWork]);
+ },[owner,allowWork,scheduler]);
 
  return <div className="workspace workspace-shell">
   <header className="masthead workspace-masthead">
@@ -59,7 +61,7 @@ export default function WorkspaceShell({owner,readOnly,ownerName,allowWork}:{
    <div className="masthead-actions">{readOnly&&<span className="private-label">Read-only access</span>}<ThemeToggle/></div>
   </header>
   <div ref={setBanner}/>
-  <Stopwatch visible={ready&&workspace==='personal'} screen={pages.personal} recoveryOwner={readOnly?null:owner} readOnly={readOnly} ownerName={ownerName} otherTimer={workTimer} onTimer={setPersonalTimer} banner={banner} canSwitch={allowWork}/>
-  {allowWork&&owner&&<Stopwatch work visible={ready&&workspace==='work'} screen={pages.work} recoveryOwner={readOnly?null:workOwner(owner)} readOnly={readOnly} ownerName={ownerName} otherTimer={personalTimer} onTimer={setWorkTimer} banner={banner} canSwitch/>}
+  <Stopwatch scheduler={scheduler} starters={starters} visible={ready&&workspace==='personal'} screen={pages.personal} recoveryOwner={readOnly?null:owner} readOnly={readOnly} ownerName={ownerName} otherTimer={workTimer} onTimer={setPersonalTimer} banner={banner} canSwitch={allowWork}/>
+  {allowWork&&owner&&<Stopwatch scheduler={scheduler} starters={starters} work visible={ready&&workspace==='work'} screen={pages.work} recoveryOwner={readOnly?null:workOwner(owner)} readOnly={readOnly} ownerName={ownerName} otherTimer={personalTimer} onTimer={setWorkTimer} banner={banner} canSwitch/>}
  </div>;
 }

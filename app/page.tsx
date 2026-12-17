@@ -4,5 +4,5 @@ import { canReadWork } from '@/lib/log-access';
 export const dynamic = 'force-dynamic';
 export default async function Home(){
  const access = await getLogAccess();
- return <WorkspaceShell owner={access?.ownerId??null} readOnly={access?.readOnly??false} ownerName={access?.ownerName??null} allowWork={canReadWork(access)}/>;
+ return <WorkspaceShell scheduler={!!access?.scheduleOwner} owner={access?.ownerId??null} readOnly={access?.readOnly??false} ownerName={access?.ownerName??null} allowWork={canReadWork(access)}/>;
 }

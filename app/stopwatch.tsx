@@ -1,4 +1,6 @@
 'use client';
+import {lazy,Suspense} from 'react';
+const Scheduler=lazy(()=>import('./scheduler'));
 import { createPortal } from 'react-dom';
 import { workspaceApi, workspaceLink } from '@/lib/workspaces';
 import AppSelect from './app-select';
@@ -25,8 +27,8 @@ const date=(day:string)=>new Date(day+'T12:00:00+05:30').toLocaleDateString('en-
 function ActivityPicker({id,value,onChange,activities,disabled=false,label='Learning activity'}:{label?:string;activities:Activity[];id:string;value:string;onChange:(value:string)=>void;disabled?:boolean}){
  return <div className="activity-picker"><label htmlFor={id}>{label}</label><Select value={value} onValueChange={onChange} disabled={disabled}><SelectTrigger id={id} className="activity-select"><SelectValue/></SelectTrigger><SelectContent className="activity-options" position="popper">{activities.map(a=><SelectItem value={a.name} key={a.name}>{a.name}</SelectItem>)}</SelectContent></Select></div>;
 }
-export default function Stopwatch({work=false,visible,screen,readOnly=false,ownerName=null,recoveryOwner=null,otherTimer,onTimer,banner,canSwitch}:{
- work?:boolean;visible:boolean;screen:string;readOnly?:boolean;ownerName?:string|null;recoveryOwner?:string|null;
+export default function Stopwatch({scheduler,starters,work=false,visible,screen,readOnly=false,ownerName=null,recoveryOwner=null,otherTimer,onTimer,banner,canSwitch}:{
+ scheduler:boolean;starters:React.RefObject<Partial<Record<'personal'|'work',(id:string)=>void>>>;work?:boolean;visible:boolean;screen:string;readOnly?:boolean;ownerName?:string|null;recoveryOwner?:string|null;
  otherTimer:boolean;onTimer:(blocked:boolean)=>void;banner:HTMLDivElement|null;canSwitch:boolean;
 }){
  const workspace=work?'work':'personal';
@@ -129,6 +131,17 @@ export default function Stopwatch({work=false,visible,screen,readOnly=false,owne
  };
  mutateRef.current=mutate;
  useEffect(()=>{
+  const map=starters.current;
+  map[workspace]=(id:string)=>{
+   const target=activitiesRef.current.find(a=>a.id===id)
+   if(!target||loading||busy||otherTimer||active||syncError||timerPending||readOnly)throw new Error('Check the open timer or refresh activities before starting.')
+   pickActivity(target.name)
+   window.location.hash=workspaceLink(workspace,'stopwatch')
+   void mutateRef.current!('start',{activity:target.name}).catch(()=>{})
+  }
+  return ()=>{delete map[workspace]}
+ },[workspace,starters,active,busy,loading,otherTimer,readOnly,syncError,timerPending,preference]);
+ useEffect(()=>{
   const refresh=()=>void load();
   const startup=window.setTimeout(refresh,0);
   window.addEventListener('focus',refresh);
@@ -203,7 +216,9 @@ export default function Stopwatch({work=false,visible,screen,readOnly=false,owne
    <a href={pageLink('totals')} aria-current={screen==='totals'?'page':undefined}>{work?'Work Totals':'Learning Totals'}</a>
    <a href={pageLink('history')} aria-current={screen==='history'?'page':undefined}>History</a>
    <a href={pageLink(work?'activities':'goals')} aria-current={screen===(work?'activities':'goals')?'page':undefined}>{work?'Activities':'Goals'}</a>
+   {scheduler&&<a href={pageLink('scheduler')} aria-current={screen==='scheduler'?'page':undefined}>Scheduler</a>}
   </nav>
+  {scheduler&&<Suspense fallback={screen==='scheduler'?<p>Loading schedule…</p>:null}><Scheduler visible={visible&&(screen==='scheduler'||screen==='stopwatch')} compact={screen!=='scheduler'} revision={savedRevision} href={pageLink('scheduler')} start={(category,id)=>{const run=starters.current[category];if(!run)throw new Error('Wait for the stopwatch to load.');run(id)}} blocked={active?active.activity+' · '+active.state:otherTimer?'Check the other workspace timer':timerPending?'Saving timer…':''}/></Suspense>}
   <div hidden={screen!=='totals'}><LearningTotals work={work} visible={visible&&screen==='totals'} savedRevision={savedRevision} pending={timerPending>0} active={active} ownerName={readOnly?ownerName:null}/></div>
   {!work&&<div hidden={screen!=='goals'}><LearningGoals savedRevision={savedRevision} pending={timerPending>0} readOnly={readOnly} today={today} visible={visible&&screen==='goals'}/></div>}
   {work&&screen==='activities'&&<section className="work-activities">
