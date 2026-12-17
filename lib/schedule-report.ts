@@ -214,7 +214,8 @@ export function report(
     (!filter.category || filter.category === s.block.category) &&
     (!filter.areaId || filter.areaId === s.block.areaId) &&
     (!filter.activityId || filter.activityId === s.block.activityId);
-  const matches = (r: Row) => !filter.status || r.status === filter.status || r.outcome === filter.status;
+  const matches = (r: Row) =>
+    !filter.status || r.status === filter.status || (!r.disposition && r.outcome === filter.status);
   const agenda = rows
     .filter(
       (r) =>
@@ -224,7 +225,10 @@ export function report(
     )
     .sort((a, b) => a.start - b.start);
   const included = (s: Score) => s.start >= first && s.start < last && s.measured && fits(s);
-  const revised = rows.filter((r) => matches(r) && !r.disposition && included(r));
+  // Rescheduled describes the change. The revised window has its own outcome.
+  const revised = rows
+    .filter((r) => matches(r) && !r.disposition && included(r))
+    .map((r) => ({ ...r, status: r.outcome }));
   const originals = rows
     .filter(matches)
     .map((r) => r.original)

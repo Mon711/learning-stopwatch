@@ -436,3 +436,26 @@ test('contained legacy time is exact without inferring a start delay, collisions
   assert.equal(report(p, day, day, now, [old, old]).summary.actual, null);
   assert.equal(report(p, day, day, now, [{ ...old, intervals: 'null' }]).summary.actual, null);
 });
+test('rescheduling preserves the change count and the revised outcome in each summary', () => {
+  const { p, id } = plan({ ...create, weekdays: [4, 5] });
+  p.change(
+    [
+      { op: 'edit', id, day, block: { ...block, start: '09:45' } },
+      { op: 'checkin', id, day },
+      { op: 'excuse', id, day: next },
+    ],
+    [],
+    now,
+    uuid(),
+  );
+  const range = report(p, day, next, now + 86400000, []);
+  assert.equal(range.summary.original.missed, 2);
+  assert.equal(range.summary.partial, 1);
+  assert.equal(range.summary.personal.partial, 1);
+  assert.equal(range.summary.weeks[0].partial, 1);
+  assert.equal(range.summary.rescheduled, 1);
+  assert.equal(range.summary.excused, 1);
+  assert.equal(range.summary.actual, 0);
+  assert.equal(report(p, day, next, now + 86400000, [], { status: 'Missed' }).agenda.length, 0);
+  assert.equal(report(p, day, next, now + 86400000, [session('09:45', '11:00')]).summary.completed, 1);
+});
