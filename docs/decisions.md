@@ -140,3 +140,17 @@ email grant within the existing shared viewers so other readers keep Personal
 access only. Use the same server permission check for the browser and MCP.
 Shared viewers can view timer state and classifications. Every write remains
 restricted to the owner.
+## 012 — Owner-private Scheduler V1
+
+Local implementation pending release approval. Keep one calendar across both
+workspaces, with private General blocks. Restrict the entire calendar to the
+configured owner because a combined plan and its history reveal private routines.
+No new Site, plugin, timer, external sync or reminder service.
+
+Record schedule changes independently of sessions. Split future recurrence
+and retain exceptions by original date. Refuse overlaps at save time. Preserve
+original commitments separately from the current plan. Exclude General, opt-out,
+cancelled, skipped and excused blocks from adjusted rates. Count attendance
+separately from duration. Unknown active timing stays unknown. A check-in creates
+no session. Use current classifications, saved scope labels and exact active
+milliseconds. See [Scheduler](scheduler.md) for limits and example requests.

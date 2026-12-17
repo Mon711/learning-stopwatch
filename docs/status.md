@@ -1,3 +1,64 @@
+# Scheduler V1 · local release candidate · 18 December 2026
+
+Branch `codex/scheduler-v1` started at 06070b1, matching GitHub HEAD and
+the successfully deployed Site Version 23 at inspection. The live Site used
+custom access, DB and the existing MCP connection. Its four application tables
+were confirmed by metadata only. No production row reads or writes were needed.
+No GitHub push, Site source upload, access change, backup or deployment.
+
+[Usage, calculation rules and MCP](scheduler.md) · [Architecture and rollback](architecture.md#scheduler-v1)
+
+- New owner-only Agenda, Week, Templates and Insights. Start reuses the two
+  mounted workspaces and the single existing timer. General is always unmeasured.
+- Schema-only 0007 adds the schedule change journal and nullable timer evidence.
+  No application dependencies, credentials or user-specific schedules added.
+- Local TypeScript and all 82 tests passed on Node 22.20.0. The production build
+  passed. Targeted ESLint passed on the new Scheduler modules and tests. Prior
+  project-wide lint issues outside this scope remain separate.
+- In-memory SQLite rehearsal populated all four pre-0007 tables, compared every
+  prior field including exact elapsed time and checked integrity. A fresh local
+  D1 preview applied migrations 0000–0007 and used the synthetic sign-in only.
+- Local HTTP and MCP returned identical agenda, weekly report, template and history
+  items and summary data. Preview left the revision unchanged. Unauthenticated
+  requests, unknown owner fields and a foreign origin were rejected. Automated
+  tests covered viewer rejection, atomic bulk saves, stale and duplicate requests,
+  reference changes, recurrence, overnight dates, legacy uncertainty and corrections.
+
+- Local D1 MCP also exercised preview, create, an identical retry and an atomic
+  edit/check-in/excuse batch. That check found a missed partial count for moved
+  blocks. Summary counts now use the revised outcome separately from movement.
+  The original and a fresh synthetic range passed through HTTP and MCP after repair.
+- Delegated Brave checks used synthetic data in 1440 × 900 and 390 × 844 viewports.
+  Agenda and Week were captured in both themes with no page-width overflow. Personal
+  Start, Pause, Resume, Stop & save yielded 19 seconds displayed in the agenda,
+  History and Totals. The CSV retained the standard six columns. Goals opened.
+  Created a Work activity, started a Work block, verified paused blocking and saved.
+  Tested General, a repeating block with a skipped occurrence, conflict rejection,
+  template creation, preview and application. Local screenshots and test downloads
+  stay under ignored review-artifacts, outside Git.
+- Brave saved a Work block drag from 11:00–12:00 to 10:30–11:30, resized it to
+  10:30–11:45 and confirmed persistence after refresh. The screenshots precede
+  that edit. Work CSV and Scheduler JSON downloads contained the expected
+  synthetic data. Custom Insights confirmed one partial, one moved, one excused,
+  two original misses and zero matched time for the corrected March test case.
+
+## Before release
+
+Obtain explicit approval for a tested release. Verify the existing owner ID
+configuration, audience and current branch, then create a private verified backup
+outside Git. Follow AGENTS.md and the Sites workflow for that commit. Compare
+preserved data before and after migration, verify existing mentor restrictions
+and confirm all three tools are discoverable and callable in the connected plugin.
+Local discovery does not prove hosted plugin refresh or recipient authorization.
+
+Known limits include 366-day queries, 100 changes per batch, owner-wide revision
+conflicts, in-memory draft recovery while mounted, and full change-log replay on
+read. Very short Week blocks use Agenda for details. Classification changes can
+regroup historical adherence. Missing timings can suppress rates. No calendar
+sync, reminders or new background jobs. See the usage guide for the exact rules.
+
+---
+
 # Split view and timer dial · 12 December 2026
 
 Personal and Work share neutral light and dark themes. Desktop uses a single

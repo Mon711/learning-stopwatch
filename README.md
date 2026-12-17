@@ -17,7 +17,7 @@ continuing development. See status for the current release and verification resu
 
 ## Features
 
-- Four familiar screens: Stopwatch, Learning Totals, History and Goals. Navigation keeps
+- Stopwatch, Learning Totals, History, Goals and the owner-only Scheduler. Navigation keeps
   the timer, selected activity, unsaved notes and correction drafts mounted.
 - One Learning Area (subject) and one Activity Type (Course, Skill Practice,
   Project) per activity. No extra selection is required for each timer session.
@@ -42,6 +42,14 @@ continuing development. See status for the current release and verification resu
 Areas/types describe the activity today. Moving an activity regroups all its saved
 history without changing session dates, notes or durations. Renaming an area
 changes the same subject's label.
+
+## Scheduler V1 · local preview
+
+Open **Scheduler → New block** from Personal or Work. Plan one date or selected
+weekdays, apply reusable templates and review changes in Agenda or Week. Start
+the existing timer from a learning or Work block. General activities stay private
+and untracked. Insights compares the original and adjusted plan with saved active
+time. See the [usage and MCP guide](docs/scheduler.md) for examples and limits.
 
 ## Learning goals
 
@@ -142,7 +150,7 @@ load tests/fixtures/legacy-local.sql before migration 0003; it contains invented
 records. Apply the new area migration through the guarded runner below. Do not
 blindly replay SQL files: SQLite ALTER TABLE ADD is not itself repeatable.
 After 0005, apply 0006_learning_goals.sql once to that local preview; it only creates
-the empty learning_goals table. Follow the local D1 procedure in Architecture.
+the empty learning_goals table. Apply 0007_scheduler.sql once after 0006. Follow the local D1 procedure in Architecture.
 
 ## Backup and migration
 
@@ -176,7 +184,10 @@ CSV exports ALL saved history regardless of report filters, including retained
 inactive records. Its existing six columns and session IDs in Optional Notes remain
 compatible with Learning_Tracker. Running/paused records are excluded.
 
-POST /mcp exposes five read tools:
+POST /mcp retains six read tools and the three goal writers. Owner scheduling adds
+[get_schedule, preview_schedule and change_schedule](docs/scheduler.md).
+
+- get_stopwatch reads the selected workspace timer, activities and today’s totals.
 
 - get_learning_sessions: existing date/activity/include_in_progress arguments plus
   learning_area (name or stable ID) and activity_type. Filters combine with AND.
@@ -211,9 +222,9 @@ uncertain creation. Updates supply all definition fields plus the latest revisio
 read the goal first and preserve fields the user did not ask to change. Deletion
 requires the goal ID and latest revision and removes its definition/edit history;
 sessions and tracked time remain. Read goals after an uncertain write before retrying.
-Other MCP records remain read-only. A fresh chat may be needed to discover new tools.
+Outside goals and owner scheduling, MCP records remain read-only. A fresh chat may be needed to discover new tools.
 
-The five read tools cover the saved information behind Stopwatch, History, Learning
+The six existing read tools cover the saved information behind Stopwatch, History, Learning
 Totals, Goals and activity/area management. Session history supplies the data
 behind the CSV export; goal reads include definitions/history/results corresponding
 to the goal JSON backup. MCP returns data rather than clicking download buttons.

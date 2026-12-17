@@ -57,7 +57,7 @@ records and paused time. Conflicts refresh saved state; failed saves remain expl
 
 Reads return current activity metadata with sessions/areas. History and Totals use
 the same matching rules. CSV deliberately receives the full saved-session list.
-The four hash-navigation screens stay mounted, preserving timer and form state.
+The main hash-navigation screens stay mounted, preserving timer and form state.
 
 ## Stable identities and compatibility
 
@@ -206,7 +206,7 @@ definition and loaded revision; deletion needs ID/revision and preserves session
 Responses acknowledge a successful write independently of progress reads. Ambiguous
 failures instruct callers to read goals before retrying. Write annotations explicitly
 mark modification/deletion; shared viewer permissions do not depend on annotations.
-Other records remain read-only through MCP. No schema migration or dependency changes.
+The later owner-only Scheduler tools are described below. Other records remain read-only through MCP. Goal writes required no migration or dependency changes.
 
 ## Migration safety
 
@@ -264,3 +264,70 @@ signals. A browser abort says nothing about whether the database committed. Time
 retries reuse operation IDs; other management actions remain explicit. Hidden
 report effects do not fetch; request controllers coalesce simultaneous focus events.
 Browser journals are not a substitute for server backups or missing-history repair.
+## Scheduler V1
+
+See [Scheduler](scheduler.md) for commands, UI, calculation examples and limits.
+This section supersedes earlier screen counts and MCP write restrictions for
+owner scheduling only.
+
+1. The existing server identity resolver checks the configured shared owner ID.
+   Missing owner configuration disables hosted scheduling. Only the portable
+   development identity is allowed as a local fallback. Both UI and MCP refuse
+   every shared viewer, including viewers with Work access. Discovery without
+   identity contains schemas only. Work keys are derived on the server.
+2. `app/scheduler.tsx` loads independently of the running timer. A registered
+   start callback in each mounted Stopwatch calls its existing command queue.
+   The existing conditional insert checks both workspaces. Schedule reads refresh
+   on navigation, session snapshots, saves, explicit refresh and time boundaries.
+   The calendar clock updates locally. Drafts survive recoverable errors while
+   mounted. A reload loses a schedule draft. Timer recovery remains separate.
+3. `lib/schedule.ts` defines strict input schemas, validation and recurrence.
+   A rule is one day or a weekly pattern with an optional inclusive end. Exceptions
+   use the original rule ID and date. A future change closes the old rule at an
+   exclusive boundary and creates another. Conflict checks compare changed
+   rules against other patterns on the same day and adjacent days, advancing
+   by weeks through overridden dates. Ongoing rules need no future rows.
+4. `lib/schedule-store.ts` reads an owner's ordered change log and reconstructs
+   current rules, exceptions and templates. A unique owner/revision key serializes
+   saves. Each accepted batch is one insert containing the resulting changes.
+   A unique owner/mutation key and request digest handle retries. Dated prior
+   records remain intact. Reads replay the owner's log, so cost grows with edit
+   history. Consider checkpoints if a large history causes measurable latency.
+5. Both transports use this service. The server checks current references and stores
+   names at selection time. Later renames preserve IDs. Archived and retained deleted
+   sessions can match, while unavailable activities cannot start. Area/project
+   membership uses current classifications like Goals. Moving members can change
+   historical results. A deleted area keeps its label and does not expand to all
+   activities. Resolve invalid scopes before reusing them. Catalog changes are
+   independent of schedule revisions. A simultaneous removal can leave a stale
+   reference, which must be reselected.
+6. `lib/session-api.ts` initializes new timer intervals with an empty array.
+   Pause and running Stop append the active span inside the same version-checked
+   update. Stop while paused adds nothing. SQL NULL denotes legacy or manual
+   records. Only an exact duration equal to the entire span can then be located.
+   An isolated legacy record wholly inside a window can contribute its saved
+   duration without locating individual active stretches or calculating delay.
+   A duration correction invalidates interval evidence with JSON null. Invalid
+   or incomplete interval evidence is treated conservatively. No synthetic
+   intervals are backfilled. `lib/schedule-report.ts` matches only stopped rows,
+   clips and unions active spans, and derives results afresh. Schedule changes
+   never write to goals, sessions, activities or areas.
+
+### Release and rollback
+
+Migration 0007 is schema-only. It creates schedule_changes with a primary key
+and retry index and adds nullable sessions.intervals. Apply once in migration
+order after 0006. No seed, initialization write or historical conversion.
+For a fresh isolated preview follow the earlier local D1 procedure with the
+0007 file after 0006. Do not replay ALTER TABLE on an existing database.
+
+Before authorized publication, confirm project, audience, shared owner configuration
+and source baseline. Back up all tables privately, verify a restore and compare
+counts, original fields and exact elapsed milliseconds per workspace. Settle open
+timers if possible. Package only the tested commit. Confirm migration state even
+if deployment fails, because schema changes may precede Worker activation. Verify
+old fields, identities, totals, schedule schema, read-only grants and plugin discovery.
+Avoid production test writes. Roll back by redeploying the prior compatible Worker
+with the same audience, leaving additive storage intact. During rollback earlier
+code cannot record interval details. Settle timers before switching versions and
+revalidate evidence after returning. Never erase the journal to roll back code.
