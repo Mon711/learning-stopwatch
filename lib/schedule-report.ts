@@ -68,7 +68,21 @@ export function report(
   saved: Saved[],
   filter: Query = {},
 ) {
-  const sessions = saved.map((s) => ({ ...s, parts: intervals(s) }));
+  // An isolated legacy span can prove a duration inside a containing window,
+  // even though it cannot prove where the pauses or first active instant fell.
+  const sessions = saved
+    .filter((s) => s.elapsed_ms > 0)
+    .map((s) => ({ ...s, parts: intervals(s), aggregate: false }))
+    .sort((a, b) => a.started_at - b.started_at);
+  let previousEnd = -Infinity;
+  for (const [i, s] of sessions.entries()) {
+    s.aggregate =
+      s.intervals === null &&
+      s.elapsed_ms < s.stopped_at - s.started_at &&
+      s.started_at >= previousEnd &&
+      s.stopped_at <= (sessions[i + 1]?.started_at ?? Infinity);
+    previousEnd = Math.max(previousEnd, s.stopped_at);
+  }
   // Restrict matching to sessions touching the India day in question.
   const byDay = new Map<string, typeof sessions>();
   const long: typeof sessions = [];
@@ -90,13 +104,14 @@ export function report(
     const { start, end, planned } = windowOf(date, b);
     const measured = b.category !== 'general' && b.measure !== false;
     const spans: Span[] = [];
-    let uncertain = false;
+    let uncertain = false,
+      containedMs = 0;
     if (measured)
-      for (const s of [
+      for (const s of new Set([
         ...(byDay.get(date) ?? []),
         ...(end > at(date) + DAY ? (byDay.get(shift(date, 1)) ?? []) : []),
         ...long,
-      ]) {
+      ])) {
         if (
           s.category !== b.category ||
           s.started_at >= end ||
@@ -107,9 +122,10 @@ export function report(
         )
           continue;
         if (s.parts) spans.push(...clip(s.parts, start, end));
+        else if (s.aggregate && s.started_at >= start && s.stopped_at <= end) containedMs += s.elapsed_ms;
         else uncertain = true;
       }
-    const known = union(spans);
+    const known = union(spans) + containedMs;
     const actual = measured && !uncertain ? known : null;
     const attended = measured ? (known || checked ? true : uncertain || end > now ? null : false) : null;
     const status =
@@ -140,7 +156,7 @@ export function report(
       checked,
       status,
       uncertain,
-      delay: known && !uncertain ? spans[0][0] - start : null,
+      delay: known && !uncertain && !containedMs ? spans[0][0] - start : null,
       adherence: actual === null ? null : actual / planned,
     };
   }
@@ -257,13 +273,15 @@ export function report(
         s.stopped_at > first &&
         s.elapsed_ms,
     );
-    if (list.some((s) => !s.parts)) return { tracked: null, outside: null };
+    const aggregates = list.filter((s) => !s.parts);
+    if (aggregates.some((s) => !s.aggregate || s.started_at < first || s.stopped_at > last))
+      return { tracked: null, outside: null };
     const spans = clip(
-      list.flatMap((s) => s.parts!),
+      list.flatMap((s) => s.parts ?? []),
       first,
       last,
     );
-    const tracked = union(spans);
+    const tracked = union(spans) + aggregates.reduce((total, s) => total + s.elapsed_ms, 0);
     const windows = rows.filter(
       (r) => !r.disposition && r.measured && (!category || category === r.block.category) && fits(r),
     );
@@ -271,7 +289,7 @@ export function report(
     for (const group of ['personal', 'work']) {
       const periods = windows.filter((r) => r.block.category === group).sort((a, b) => a.start - b.start);
       const parts = clip(
-        list.filter((s) => s.category === group).flatMap((s) => s.parts!),
+        list.filter((s) => s.category === group).flatMap((s) => s.parts ?? []),
         first,
         last,
       ).sort((a, b) => a[0] - b[0]);
@@ -282,7 +300,18 @@ export function report(
           insideSpans.push([Math.max(periods[j].start, a), Math.min(periods[j].end, b)]);
       }
     }
-    const inside = union(insideSpans);
+    let inside = union(insideSpans);
+    for (const s of aggregates) {
+      const intersecting = windows.filter(
+        (r) => r.block.category === s.category && r.start < s.stopped_at && r.end > s.started_at,
+      );
+      if (!intersecting.length) continue;
+      const covered = union(
+        intersecting.map((r) => [Math.max(r.start, s.started_at), Math.min(r.end, s.stopped_at)]),
+      );
+      if (covered !== s.stopped_at - s.started_at) return { tracked, outside: null };
+      inside += s.elapsed_ms;
+    }
     return { tracked, outside: tracked - inside };
   }
   const breakdown = (category?: string) => ({

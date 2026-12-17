@@ -837,7 +837,11 @@ export default function Scheduler(props: Props) {
     requestAnimationFrame(() => editor.current?.scrollIntoView({ block: 'start' }));
     if (draft.entry)
       void pages<Audit>({ view: 'history', id: draft.entry.id })
-        .then((r) => setHistory(r.items.filter((item) => item.change.rule || item.change.exception?.day === draft.entry?.day)))
+        .then((r) =>
+          setHistory(
+            r.items.filter((item) => item.change.rule || item.change.exception?.day === draft.entry?.day),
+          ),
+        )
         .catch((e) => setError(String(e)));
   };
   const edit = (e: Entry, b?: Block, day?: string) =>

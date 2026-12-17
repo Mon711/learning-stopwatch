@@ -114,7 +114,7 @@ test('40 min of 60, duplicate spans, outside hours and unknown pauses', () => {
   assert.equal(r.status, 'Partial');
   assert.equal(summary.attendance, 1);
   assert.equal(summary.outside, 1020000);
-  const uncertain = report(p, day, day, now, [{ ...s, elapsed_ms: 20000 }]);
+  const uncertain = report(p, day, day, now, [session('09:45', '10:55', { elapsed_ms: 20000 })]);
   assert.equal(uncertain.agenda[0].status, 'Indeterminate');
   assert.equal(uncertain.summary.adherence, null);
   assert.equal(uncertain.summary.attendance, null);
@@ -422,4 +422,17 @@ test('only explicit owner with write access can enter the scheduler', async () =
   assert.equal(canSchedule({ ...access, scheduleOwner: false }), false);
   assert.equal(canSchedule({ ...access, scheduleOwner: true, readOnly: true }), false);
   assert.equal(canSchedule({ ...access, scheduleOwner: true }), true);
+});
+test('contained legacy time is exact without inferring a start delay, collisions stay unknown', () => {
+  const { p } = plan(create);
+  const old = session('10:15', '10:55', { elapsed_ms: 20000 });
+  const result = report(p, day, day, now, [old]);
+  assert.equal(result.summary.actual, 20000);
+  assert.equal(result.summary.tracked, 20000);
+  assert.equal(result.summary.outside, 0);
+  assert.equal(result.summary.delay, null);
+  assert.equal(result.summary.partial, 1);
+  assert.equal(result.agenda[0].attended, true);
+  assert.equal(report(p, day, day, now, [old, old]).summary.actual, null);
+  assert.equal(report(p, day, day, now, [{ ...old, intervals: 'null' }]).summary.actual, null);
 });
