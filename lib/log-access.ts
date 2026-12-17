@@ -1,7 +1,7 @@
 import { isWorkOwner, workOwner } from './workspaces';
 
 export type LogIdentity = { userId: string; email: string };
-export type LogAccess = { ownerId: string; readOnly: boolean; ownerName: string | null; sharedWork?: true };
+export type LogAccess = { ownerId: string; readOnly: boolean; ownerName: string | null; scheduleOwner?:boolean; sharedWork?: true };
 export type LogSharing = {
   ownerId?: string;
   viewerEmail?: string;

@@ -51,7 +51,7 @@ function fixture(owner: string | null = 'owner-a', readOnly = false, sharedWork 
     const response = await handleLearningMcp(new Request('https://stopwatch.test/mcp', {
       method: 'POST', headers: { 'Content-Type': 'application/json', ...(origin ? { Origin: origin } : {}) },
       body: JSON.stringify({ jsonrpc: '2.0', ...(id === undefined ? {} : { id }), method, params }),
-    }), { access: async () => owner ? { ownerId: owner, readOnly, ownerName: readOnly ? 'Shared learner' : null, ...(sharedWork?{sharedWork:true as const}:{}) } : null, database: () => db, now: () => now });
+    }), { access: async () => owner ? { ownerId: owner, scheduleOwner:!readOnly, readOnly, ownerName: readOnly ? 'Shared learner' : null, ...(sharedWork?{sharedWork:true as const}:{}) } : null, database: () => db, now: () => now });
     return { status: response.status, body: await response.json() as RpcReply };
   };
   return { send,db,sqlite, queries: () => queries,historyQueries:()=>queried.filter(sql=>/FROM sessions/i.test(sql)).length, close: () => sqlite.close() };
@@ -82,15 +82,16 @@ test('course names and links are validated before saving',()=>{
  assert.equal(courseInput({name:'Course'}).link,'');
 });
 
-test('discovery exposes six read tools and three explicit goal writes without private records', async () => {
+test('discovery preserves existing tools and adds owner scheduling without private records', async () => {
   const f = fixture(null);
   try {
     const init = await f.send('initialize', { protocolVersion: '2025-03-26' });
     assert.equal(init.body.result.protocolVersion, '2025-03-26');
     const list = await f.send('tools/list');
-    assert.deepEqual(list.body.result.tools.map((t: { name: string }) => t.name), ['get_learning_sessions','get_learning_activities','get_learning_areas','get_learning_goals','get_learning_totals','get_stopwatch','create_learning_goal','update_learning_goal','delete_learning_goal']);
+    assert.deepEqual(list.body.result.tools.map((t: { name: string }) => t.name), ['get_learning_sessions','get_learning_activities','get_learning_areas','get_learning_goals','get_learning_totals','get_stopwatch','create_learning_goal','update_learning_goal','delete_learning_goal','get_schedule','preview_schedule','change_schedule']);
     assert.ok(list.body.result.tools.slice(0, 6).every(t => t.annotations.readOnlyHint));
-    assert.ok(list.body.result.tools.slice(6).every(t => !t.annotations.readOnlyHint));
+    assert.ok(list.body.result.tools.slice(6,9).every(t => !t.annotations.readOnlyHint));
+    assert.deepEqual(list.body.result.tools.slice(9).map(t=>t.annotations.readOnlyHint),[true,true,false]);
     assert.equal(f.queries(), 0);
   } finally { f.close(); }
 });

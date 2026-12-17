@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const directory=mkdtempSync(join(tmpdir(),'learning-stopwatch-tests-'));
-const tests=['activities','instant-timer','learning-mcp','log-access','learning-areas','goals'];
+process.env.NODE_PATH=join(process.cwd(),'node_modules');
+const tests=['activities','instant-timer','learning-mcp','log-access','learning-areas','goals','scheduler'];
 function run(args){const result=spawnSync(process.execPath,args,{stdio:'inherit'});if(result.error)throw result.error;if(result.status!==0)throw new Error(`Check failed (${result.status})`);}
 try {
  run(['node_modules/typescript/bin/tsc','--noEmit','--incremental','false']);

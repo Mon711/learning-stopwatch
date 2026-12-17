@@ -1,3 +1,5 @@
+import {scheduleTools,scheduleRequest,canSchedule} from './schedule-store'
+import {PlanError} from './schedule'
 import { elapsed, indiaDay, type Session } from './stopwatch';
 
 import { listActivities } from './courses';
@@ -112,7 +114,7 @@ const deleteGoalTool = {
   inputSchema: { type: 'object', properties: { id: goalId, revision }, required: ['id', 'revision'], additionalProperties: false },
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
 };
-const tools = [tool, activityTool, areaTool, goalTool, totalsTool, stopwatchTool, createGoalTool, updateGoalTool, deleteGoalTool];
+const tools = [tool, activityTool, areaTool, goalTool, totalsTool, stopwatchTool, createGoalTool, updateGoalTool, deleteGoalTool,...scheduleTools];
 const validDate = (value: unknown): value is string => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value < '0001-01-01') return false;
   const parsed = Date.parse(value + 'T00:00:00Z');
@@ -168,7 +170,7 @@ export async function handleLearningMcp(request: Request, deps: Dependencies): P
     case 'ping': return result({});
     case 'tools/list': {
       const access = await deps.access();
-      return result({ tools: access?.readOnly ? tools.filter(t => t.annotations.readOnlyHint) : tools });
+      return result({ tools: access&&!canSchedule(access) ? tools.filter(t => !scheduleTools.some(s=>s.name===t.name)&&(!access.readOnly||t.annotations.readOnlyHint)) : tools });
     }
     case 'tools/call': {
       const selectedTool = tools.find(t => t.name === params.name);
@@ -177,6 +179,14 @@ export async function handleLearningMcp(request: Request, deps: Dependencies): P
       if(!record(args))return error(id,-32602,'Invalid tool arguments.');
       const allowed=Object.keys(selectedTool.inputSchema.properties);
       if(Object.keys(args).some(k=>!allowed.includes(k)))return error(id,-32602,'Invalid tool arguments.');
+      if(scheduleTools.some(t=>t.name===params.name)){
+        const access=await deps.access()
+        if(!access||!canSchedule(access))return error(id,-32003,'Owner access required.',access?403:401)
+        try{
+          const data=await scheduleRequest(deps.database(),access.ownerId,String(params.name),args,(deps.now??Date.now)())
+          return result({content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data,isError:false})
+        }catch(e){return result({content:[{type:'text',text:e instanceof PlanError?e.message:'Could not confirm. Retry identical input.'}],isError:true})}
+      }
       if(args.activity!==undefined&&(typeof args.activity!=='string'||!args.activity.length||args.activity.length>120))return error(id,-32602,'Unknown learning activity.');
       if(args.learning_area!==undefined&&(typeof args.learning_area!=='string'||!args.learning_area.trim()||args.learning_area.length>80))return error(id,-32602,'Invalid Learning Area.');
       if(args.activity_type!==undefined&&(typeof args.activity_type!=='string'||!['Course','Skill Practice','Project'].includes(args.activity_type)))return error(id,-32602,'Invalid activity type.');
