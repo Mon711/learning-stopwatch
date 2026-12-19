@@ -106,7 +106,7 @@ test('a specifically granted viewer can read both workspaces, including an overn
       .run('work-paused',work,'Work review','work-activity','paused',now-86400000,'2026-10-03',240000,'Work note');
     const call = (name:string, args:Record<string,unknown>={}) => f.send('tools/call',{name,arguments:args});
     const list = await f.send('tools/list');
-    assert.equal(list.body.result.tools.length,6);
+    assert.equal(list.body.result.tools.length,7);
     assert.ok(list.body.result.tools.every(t=>t.annotations.readOnlyHint));
     const personal = await call('get_stopwatch');
     assert.match(JSON.stringify(personal.body), /running-a/);

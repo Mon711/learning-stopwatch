@@ -17,7 +17,7 @@ continuing development. See status for the current release and verification resu
 
 ## Features
 
-- Stopwatch, Learning Totals, History, Goals and the owner-only Scheduler. Navigation keeps
+- Stopwatch, Learning Totals, History, Goals and Scheduler. Navigation keeps
   the timer, selected activity, unsaved notes and correction drafts mounted.
 - One Learning Area (subject) and one Activity Type (Course, Skill Practice,
   Project) per activity. No extra selection is required for each timer session.
@@ -45,7 +45,9 @@ changes the same subject's label.
 
 ## Scheduler V1 · local preview
 
-Open **Scheduler → New block** from Personal or Work. Plan one date or selected
+Shared viewers can see Agenda, Week and Insights within their existing workspace grants. General routines remain private.
+
+As owner, open **Scheduler → New block** from Personal or Work. Plan one date or selected
 weekdays, apply reusable templates and review changes in Agenda or Week. Start
 the existing timer from a learning or Work block. General activities stay private
 and untracked. Insights compares the original and adjusted plan with saved active

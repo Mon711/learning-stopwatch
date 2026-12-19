@@ -154,3 +154,11 @@ cancelled, skipped and excused blocks from adjusted rates. Count attendance
 separately from duration. Unknown active timing stays unknown. A check-in creates
 no session. Use current classifications, saved scope labels and exact active
 milliseconds. See [Scheduler](scheduler.md) for limits and example requests.
+
+
+## 013 — Shared Scheduler reads
+
+Supersedes the owner-only viewing decision in 012. Honor existing Personal
+and Work grants for schedule reads, including MCP. Keep General private.
+Exclude an occurrence if either its original or revised category is private
+to the viewer. Keep schedule previews, edits and all timer actions owner-only.

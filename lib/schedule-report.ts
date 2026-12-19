@@ -203,6 +203,7 @@ export function report(
       if (occurs(r, d) && !plan.exceptions.has(key(r.id, d))) rows.push(build(r.id, d));
   }
   for (const e of plan.exceptions.values()) {
+    if (e.hidden) continue;
     if (filter.id && e.id !== filter.id) continue;
     if (
       occurs(plan.rules.get(e.id)!, e.day) &&

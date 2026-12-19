@@ -84,6 +84,7 @@ export type Rule = {
   cut?: string;
 };
 export type Exception = {
+  hidden?: true;
   id: string;
   day: string;
   moveTo?: string;

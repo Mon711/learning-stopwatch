@@ -206,7 +206,7 @@ definition and loaded revision; deletion needs ID/revision and preserves session
 Responses acknowledge a successful write independently of progress reads. Ambiguous
 failures instruct callers to read goals before retrying. Write annotations explicitly
 mark modification/deletion; shared viewer permissions do not depend on annotations.
-The later owner-only Scheduler tools are described below. Other records remain read-only through MCP. Goal writes required no migration or dependency changes.
+The later Scheduler tools are described below. Other records remain read-only through MCP. Goal writes required no migration or dependency changes.
 
 ## Migration safety
 
@@ -272,8 +272,12 @@ owner scheduling only.
 
 1. The existing server identity resolver checks the configured shared owner ID.
    Missing owner configuration disables hosted scheduling. Only the portable
-   development identity is allowed as a local fallback. Both UI and MCP refuse
-   every shared viewer, including viewers with Work access. Discovery without
+   development identity is allowed as a local fallback. Both HTTP and MCP permit shared
+   viewers to read agenda, compact and report views only. Filter rules and
+   exceptions before computing reports or current/next. Private replacements
+   suppress the original occurrence. Personal-only reads omit Work sources.
+   Viewer responses omit task, location, reasons and catalogs, and use a
+   constant revision to avoid revealing unrelated edits. Discovery without
    identity contains schemas only. Work keys are derived on the server.
 2. `app/scheduler.tsx` loads independently of the running timer. A registered
    start callback in each mounted Stopwatch calls its existing command queue.

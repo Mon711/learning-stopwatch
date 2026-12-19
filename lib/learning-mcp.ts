@@ -1,4 +1,4 @@
-import {scheduleTools,scheduleRequest,canSchedule} from './schedule-store'
+import {scheduleTools,scheduleRequest,canSchedule,allowsSchedule} from './schedule-store'
 import {PlanError} from './schedule'
 import { elapsed, indiaDay, type Session } from './stopwatch';
 
@@ -170,7 +170,7 @@ export async function handleLearningMcp(request: Request, deps: Dependencies): P
     case 'ping': return result({});
     case 'tools/list': {
       const access = await deps.access();
-      return result({ tools: access&&!canSchedule(access) ? tools.filter(t => !scheduleTools.some(s=>s.name===t.name)&&(!access.readOnly||t.annotations.readOnlyHint)) : tools });
+      return result({ tools: access&&!canSchedule(access) ? tools.filter(t => scheduleTools.some(s=>s.name===t.name)?allowsSchedule(access,t.name):(!access.readOnly||t.annotations.readOnlyHint)) : tools });
     }
     case 'tools/call': {
       const selectedTool = tools.find(t => t.name === params.name);
@@ -181,9 +181,9 @@ export async function handleLearningMcp(request: Request, deps: Dependencies): P
       if(Object.keys(args).some(k=>!allowed.includes(k)))return error(id,-32602,'Invalid tool arguments.');
       if(scheduleTools.some(t=>t.name===params.name)){
         const access=await deps.access()
-        if(!access||!canSchedule(access))return error(id,-32003,'Owner access required.',access?403:401)
+        if(!access||!allowsSchedule(access,String(params.name)))return error(id,-32003,'Owner access required.',access?403:401)
         try{
-          const data=await scheduleRequest(deps.database(),access.ownerId,String(params.name),args,(deps.now??Date.now)())
+          const data=await scheduleRequest(deps.database(),access,String(params.name),args,(deps.now??Date.now)())
           return result({content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data,isError:false})
         }catch(e){return result({content:[{type:'text',text:e instanceof PlanError?e.message:'Could not confirm. Retry identical input.'}],isError:true})}
       }

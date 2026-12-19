@@ -22,6 +22,8 @@ import './scheduler.css';
 type Summary = ReturnType<typeof report>['summary'];
 type Slot = Pick<Entry, 'day' | 'date' | 'block' | 'start' | 'end' | 'id'>;
 type Props = {
+  readOnly: boolean;
+  allowWork: boolean;
   visible: boolean;
   compact: boolean;
   href: string;
@@ -537,11 +539,13 @@ function Editor({
   );
 }
 function Calendar({
+  readOnly,
   list,
   from,
   now,
   edit,
 }: {
+  readOnly: boolean;
   list: Entry[];
   from: string;
   now: number;
@@ -557,7 +561,9 @@ function Calendar({
   return (
     <>
       <p className="sch-meta">
-        Select a block to edit. On desktop, drag a block or its lower edge, then review and save.
+        {readOnly
+          ? 'Select a block to see its day in Agenda.'
+          : 'Select a block to edit. On desktop, drag a block or its lower edge, then review and save.'}
       </p>
       <div className="sch-scroll" ref={scroller}>
         <div className="sch-grid">
@@ -615,7 +621,7 @@ function Calendar({
                         }}
                         title={times(e.block) + ' ' + e.block.title}
                         onClick={() => edit(e)}
-                        draggable
+                        draggable={!readOnly}
                         onDragStart={(ev) => {
                           ev.dataTransfer.setData('text/plain', e.id);
                           setDrag({
@@ -634,7 +640,7 @@ function Calendar({
                         {e.block.title}
                         <br />
                         {times(e.block)}
-                        <span draggable />
+                        {!readOnly && <span draggable />}
                       </button>
                     ))}
                   {start <= now && now < end && <i style={{ top: (now - start) / 60000 }} />}
@@ -647,7 +653,7 @@ function Calendar({
     </>
   );
 }
-function Report({ s, previous }: { s: Summary; previous?: Summary }) {
+function Report({ s, previous, allowWork }: { allowWork: boolean; s: Summary; previous?: Summary }) {
   return (
     <>
       <div className="sch-metrics">
@@ -680,7 +686,7 @@ function Report({ s, previous }: { s: Summary; previous?: Summary }) {
           {s.original.missed} missed {s.original.overlap && '· overlapping originals'}
         </p>
       </div>
-      {[s.personal, s.work].map((v, i) => (
+      {(allowWork ? [s.personal, s.work] : [s.personal]).map((v, i) => (
         <div className="sch-card" key={i}>
           <h2>{i ? 'Work' : 'Personal learning'}</h2>
           <p>
@@ -818,7 +824,7 @@ export default function Scheduler(props: Props) {
                 <strong>
                   {s.block.title} · {times(s.block)}
                 </strong>
-                {(!i || !current) && <Start slot={s} controls={props} catalog={catalog} />}
+                {!props.readOnly && (!i || !current) && <Start slot={s} controls={props} catalog={catalog} />}
               </div>
             ),
         )}
@@ -922,34 +928,41 @@ export default function Scheduler(props: Props) {
       <div className="sch-row sch-header">
         <div>
           <h1>Scheduler</h1>
-          <small>India time · Personal, Work & General</small>
+          <small>
+            India time ·{' '}
+            {props.readOnly ? (props.allowWork ? 'Personal & Work' : 'Personal') : 'Personal, Work & General'}
+          </small>
         </div>
-        <button
-          className="sch-primary"
-          disabled={!!d || busy}
-          onClick={() =>
-            open({ ...draft(date, data.revision), mode: tab === 'Templates' ? 'template' : 'block' })
-          }
-        >
-          <Plus size={17} />
-          {tab === 'Templates' ? 'New template' : 'New block'}
-        </button>
+        {!props.readOnly && (
+          <button
+            className="sch-primary"
+            disabled={!!d || busy}
+            onClick={() =>
+              open({ ...draft(date, data.revision), mode: tab === 'Templates' ? 'template' : 'block' })
+            }
+          >
+            <Plus size={17} />
+            {tab === 'Templates' ? 'New template' : 'New block'}
+          </button>
+        )}
       </div>
       <div className="sch-row">
         <div className="sch-tabs">
-          {['Agenda', 'Week', 'Templates', 'Insights'].map((t) => (
-            <button
-              key={t}
-              aria-pressed={tab === t}
-              onClick={() => {
-                setTab(t);
-                setNotice('');
-                setError('');
-              }}
-            >
-              {t}
-            </button>
-          ))}
+          {['Agenda', 'Week', 'Templates', 'Insights']
+            .filter((t) => !props.readOnly || t !== 'Templates')
+            .map((t) => (
+              <button
+                key={t}
+                aria-pressed={tab === t}
+                onClick={() => {
+                  setTab(t);
+                  setNotice('');
+                  setError('');
+                }}
+              >
+                {t}
+              </button>
+            ))}
         </div>
         <button aria-label="Refresh schedule" onClick={retry}>
           <RefreshCw size={16} />
@@ -990,7 +1003,7 @@ export default function Scheduler(props: Props) {
               <option key={t}>{t}</option>
             ))}
           </select>
-          <button onClick={download}>Export Scheduler JSON</button>
+          {!props.readOnly && <button onClick={download}>Export Scheduler JSON</button>}
         </div>
       )}
       {tab !== 'Templates' && (
@@ -1084,16 +1097,29 @@ export default function Scheduler(props: Props) {
           ))}
         </>
       ) : tab === 'Insights' ? (
-        <Report s={data.summary} previous={data.previous} />
+        <Report allowWork={props.allowWork} s={data.summary} previous={data.previous} />
       ) : tab === 'Week' ? (
-        <Calendar list={items} from={from} now={Math.max(now, minute)} edit={edit} />
+        <Calendar
+          readOnly={props.readOnly}
+          list={items}
+          from={from}
+          now={Math.max(now, minute)}
+          edit={
+            props.readOnly
+              ? (e) => {
+                  setDate(e.date);
+                  setTab('Agenda');
+                }
+              : edit
+          }
+        />
       ) : (
         <>
           {!items.length && (
             <div className="sch-card sch-empty">
               <CalendarDays size={32} />
               <h2>No blocks planned</h2>
-              <p>Add a block or apply a day from Templates.</p>
+              {!props.readOnly && <p>Add a block or apply a day from Templates.</p>}
             </div>
           )}
           {items.map((e) => {
@@ -1136,14 +1162,16 @@ export default function Scheduler(props: Props) {
                   )}
                   {e.reason && <p>{e.reason}</p>}
                 </div>
-                <div className="sch-row">
-                  {!away && !e.disposition && e.end > now && (
-                    <Start slot={e} controls={props} catalog={catalog} />
-                  )}
-                  <button disabled={!!d || busy} onClick={() => edit(e)}>
-                    Manage
-                  </button>
-                </div>
+                {!props.readOnly && (
+                  <div className="sch-row">
+                    {!away && !e.disposition && e.end > now && (
+                      <Start slot={e} controls={props} catalog={catalog} />
+                    )}
+                    <button disabled={!!d || busy} onClick={() => edit(e)}>
+                      Manage
+                    </button>
+                  </div>
+                )}
               </article>
             );
           })}

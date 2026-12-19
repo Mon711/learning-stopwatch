@@ -1,3 +1,14 @@
+# Shared Scheduler reads · local only
+
+Version 24 shipped Scheduler V1 at 8f9264d. This follow-up grants existing viewers
+read-only Agenda, Week, Insights and current/next, including get_schedule.
+Personal-only and combined viewers passed isolated Brave QA at 1440 and 390 px.
+Both roles were denied direct writes and previews. General and private details
+were hidden. TypeScript, 83 tests and production build passed. No migration.
+Pending release approval. Actual recipient accounts were not used.
+
+---
+
 # Scheduler V1 · local release candidate · 18 December 2026
 
 Branch `codex/scheduler-v1` started at 06070b1, matching GitHub HEAD and

@@ -295,7 +295,8 @@ test('MCP uses same results, denies mentors and unknown owner fields, preview le
     };
   }
   const req = { revision: 0, mutation: uuid(), commands: [create] };
-  for (const name of ['get_schedule', 'preview_schedule', 'change_schedule'])
+  assert.equal((await rpc('get_schedule', {}, true)).status, 200);
+  for (const name of ['preview_schedule', 'change_schedule'])
     assert.equal((await rpc(name, {}, true)).status, 403);
   assert.ok((await rpc('get_schedule', { owner: 'other' })).body.error);
   await rpc('preview_schedule', req);
@@ -458,4 +459,37 @@ test('rescheduling preserves the change count and the revised outcome in each su
   assert.equal(range.summary.actual, 0);
   assert.equal(report(p, day, next, now + 86400000, [], { status: 'Missed' }).agenda.length, 0);
   assert.equal(report(p, day, next, now + 86400000, [session('09:45', '11:00')]).summary.completed, 1);
+});
+
+test('viewer agenda, reports and now/next filter private rules and exceptions before scoring', async () => {
+  const { db, write } = setup();
+  const ack = await write(
+    0,
+    { ...create, block: { ...block, task: 'secret', location: 'secret' } },
+    { ...create, block: { ...block, category: 'work', title: 'Office', start: '11:00', end: '12:00' } },
+    { ...create, block: { ...block, category: 'general', title: 'secret', start: '12:00', end: '13:00' } },
+    { ...create, block: { ...block, title: 'Reclassified', start: '13:00', end: '14:00' } },
+  );
+  await write(1, {
+    op: 'edit',
+    id: ack.changes[3].rule!.id,
+    day,
+    block: { ...block, category: 'general', title: 'secret', start: '13:00', end: '14:00' },
+    reason: 'secret',
+  });
+  const { scheduleRequest } = await import('../lib/schedule-store');
+  for (const sharedWork of [undefined, true] as const) {
+    const viewer = { ownerId: owner, ownerName: null, readOnly: true, sharedWork };
+    for (const view of ['agenda', 'compact', 'report']) {
+      const result = await scheduleRequest(db, viewer, 'get_schedule', { view }, at(day, '10:05'));
+      assert.ok('current' in result);
+      assert.equal(result.current?.block.title, block.title);
+      assert.equal(result.next?.block.title, sharedWork ? 'Office' : undefined);
+      assert.doesNotMatch(JSON.stringify(result), /secret|Reclassified/);
+      if (!sharedWork) assert.doesNotMatch(JSON.stringify(result), /Office/);
+      if ('summary' in result) assert.equal(result.summary.blocks, sharedWork ? 2 : 1);
+    }
+    for (const view of ['templates', 'history', 'definitions'])
+      await assert.rejects(scheduleRequest(db, viewer, 'get_schedule', { view }, now), /shared/);
+  }
 });

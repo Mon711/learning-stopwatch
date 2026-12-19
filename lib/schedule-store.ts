@@ -24,6 +24,32 @@ import { report, type Saved } from './schedule-report';
 import type { LogAccess } from './log-access';
 
 export const canSchedule = (a: LogAccess | null) => !!a && !a.readOnly && a.scheduleOwner === true;
+export function allowsSchedule(a: LogAccess | null, name: string) {
+  return canSchedule(a) || (!!a?.readOnly && name === 'get_schedule');
+}
+
+// Filter before expanding occurrences, choosing current/next or counting time.
+function sharedPlan(plan: Plan, work: boolean) {
+  const visible = (b: import('./schedule').Block) =>
+    b.category === 'personal' || (work && b.category === 'work');
+  function redact(b: import('./schedule').Block) {
+    delete b.task;
+    delete b.location;
+  }
+  for (const [id, r] of plan.rules) {
+    if (!visible(r.block)) plan.rules.delete(id);
+    else redact(r.block);
+  }
+  for (const [k, e] of plan.exceptions) {
+    if (!plan.rules.has(e.id)) plan.exceptions.delete(k);
+    // Keep the key so the original recurrence cannot reappear on a private day.
+    else if (e.block && !visible(e.block)) plan.exceptions.set(k, { id: e.id, day: e.day, hidden: true });
+    else {
+      delete e.reason;
+      if (e.block) redact(e.block);
+    }
+  }
+}
 export type Event = { revision: number; created: number; changes: Change[] };
 async function load(db: D1Database, owner: string) {
   const rows = await db
@@ -38,24 +64,26 @@ async function load(db: D1Database, owner: string) {
   });
   return { plan, history, revision: history.at(-1)?.revision ?? 0 };
 }
-async function sources(db: D1Database, owner: string) {
+async function sources(db: D1Database, owner: string, work = true) {
   return Promise.all(
-    (['personal', 'work'] as const).map(async (category) => {
-      const who = category === 'work' ? workOwner(owner) : owner;
-      const areas = await listAreas(db, who),
-        activities = await listActivities(db, who, areas);
-      const catalog: Catalog = {
-        category,
-        areas: areas.map(({ id, name }) => ({ id, name })),
-        activities: activities.map((a) => ({
-          id: a.id!,
-          name: a.name,
-          areaId: a.areaId,
-          status: a.status ?? 'active',
-        })),
-      };
-      return { who, activities, catalog };
-    }),
+    (['personal', 'work'] as const)
+      .filter((c) => work || c === 'personal')
+      .map(async (category) => {
+        const who = category === 'work' ? workOwner(owner) : owner;
+        const areas = await listAreas(db, who),
+          activities = await listActivities(db, who, areas);
+        const catalog: Catalog = {
+          category,
+          areas: areas.map(({ id, name }) => ({ id, name })),
+          activities: activities.map((a) => ({
+            id: a.id!,
+            name: a.name,
+            areaId: a.areaId,
+            status: a.status ?? 'active',
+          })),
+        };
+        return { who, activities, catalog };
+      }),
   );
 }
 function parse<T>(schema: z.ZodType<T>, data: unknown) {
@@ -143,7 +171,7 @@ function nowNext(plan: Plan, now: number) {
   }
   for (const e of plan.exceptions.values()) {
     const r = plan.rules.get(e.id)!;
-    if (e.disposition || !occurs(r, e.day)) continue;
+    if (e.hidden || e.disposition || !occurs(r, e.day)) continue;
     const date = e.moveTo ?? e.day,
       block = e.block ?? r.block,
       w = windowOf(date, block);
@@ -152,19 +180,40 @@ function nowNext(plan: Plan, now: number) {
   list.sort((a, b) => a.start - b.start);
   return { current: list.find((x) => x.start <= now) ?? null, next: list.find((x) => x.start > now) ?? null };
 }
-export async function readSchedule(db: D1Database, owner: string, input: unknown, now = Date.now()) {
+export async function readSchedule(
+  db: D1Database,
+  owner: string,
+  input: unknown,
+  now = Date.now(),
+  viewer?: LogAccess,
+) {
   const q: Query = parse(querySchema, input);
   const { plan, revision, history } = await load(db, owner);
   const { view = 'agenda', offset = 0, limit = 50, start_date = indiaDay(now), end_date = start_date } = q;
+  const work = !viewer?.readOnly || !!viewer.sharedWork;
+  if (viewer?.readOnly) {
+    requirePlan(['compact', 'agenda', 'report'].includes(view), 'Only agenda and reports are shared.');
+    sharedPlan(plan, work);
+  }
   function page<T>(rows: T[]) {
     return {
       items: rows.slice(offset, offset + limit),
       next_offset: offset + limit < rows.length ? offset + limit : null,
     };
   }
-  const base = { revision, timezone: 'Asia/Kolkata', now, start_date, end_date };
+  const base = {
+    revision: viewer?.readOnly ? 0 : revision,
+    timezone: 'Asia/Kolkata',
+    now,
+    start_date,
+    end_date,
+  };
   if (view === 'compact')
-    return { ...base, ...nowNext(plan, now), catalog: (await sources(db, owner)).map((x) => x.catalog) };
+    return {
+      ...base,
+      ...nowNext(plan, now),
+      catalog: viewer?.readOnly ? [] : (await sources(db, owner)).map((x) => x.catalog),
+    };
   if (view === 'history')
     return {
       ...base,
@@ -193,7 +242,7 @@ export async function readSchedule(db: D1Database, owner: string, input: unknown
     };
   if (view === 'templates')
     return { ...base, ...page([...plan.templates.values()].filter((t) => !q.id || q.id === t.id)) };
-  const src = await sources(db, owner);
+  const src = await sources(db, owner, work);
   const saved: Saved[] = [];
   requirePlan(
     at(end_date) >= at(start_date) && at(end_date) - at(start_date) < 366 * 86400000,
@@ -231,14 +280,14 @@ export async function readSchedule(db: D1Database, owner: string, input: unknown
     summary,
     previous,
     ...nowNext(plan, now),
-    catalog: src.map((x) => x.catalog),
+    catalog: viewer?.readOnly ? [] : src.map((x) => x.catalog),
   };
 }
 export const scheduleTools = (
   [
     [
       'get_schedule',
-      'Owner only. Default today agenda with current/next, scopes, outcomes and analytics. Inclusive India start_date/end_date up to 366 days. Use view report, history, definitions or templates. Filter agenda by definition id, status, category (workspace), activityId or areaId (project). Follow next_offset. Durations and timestamps in ms. Rates are fractions for ended blocks. Null means unavailable.',
+      'Shared viewers can read compact, agenda and report for granted workspaces. Default today agenda with current/next, scopes, outcomes and analytics. Inclusive India start_date/end_date up to 366 days. Use view report, history, definitions or templates. Filter agenda by definition id, status, category (workspace), activityId or areaId (project). Follow next_offset. Durations and timestamps in ms. Rates are fractions for ended blocks. Null means unavailable.',
       querySchema,
     ],
     [
@@ -272,12 +321,14 @@ export const scheduleTools = (
 });
 export function scheduleRequest(
   db: D1Database,
-  owner: string,
+  access: LogAccess,
   name: string,
   args: unknown,
   now = Date.now(),
 ) {
+  requirePlan(allowsSchedule(access, name), 'Access denied.');
+  const owner = access.ownerId;
   return name === 'get_schedule'
-    ? readSchedule(db, owner, args, now)
+    ? readSchedule(db, owner, args, now, access)
     : changeSchedule(db, owner, args, name === 'preview_schedule', now);
 }

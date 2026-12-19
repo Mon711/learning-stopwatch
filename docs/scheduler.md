@@ -1,5 +1,14 @@
 # Scheduler V1
 
+## Shared views
+
+Existing read-only viewers can open Agenda, Week, Insights and the Stopwatch
+current/next panel. They can use get_schedule with agenda, compact or report.
+Personal is shared with all mentors. Work requires their existing Work grant.
+General blocks, objectives, locations, reasons, templates, edit logs and Scheduler
+exports stay private. Titles and scope names are visible, so keep private details
+out of shared block titles. Only the owner can start timers or change the plan.
+
 ## Plan a day
 
 Choose **Scheduler** in either workspace. Both links open the owner's unified plan.
